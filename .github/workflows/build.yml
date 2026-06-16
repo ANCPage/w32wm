@@ -1,0 +1,46 @@
+name: Build Windows DLL
+
+on:
+  push:
+    branches: [ "main" ]
+  release:
+    types: [created]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Set up MSYS2
+      uses: msys2/setup-msys2@v2
+      with:
+        msystem: MINGW64
+        update: true
+        install: >-
+          mingw-w64-x86_64-gcc
+          make
+
+    - name: Download Emacs source (for emacs-module.h)
+      run: |
+        curl -LO "https://ftp.gnu.org/gnu/emacs/emacs-30.1.tar.gz"
+        tar -xzf emacs-30.1.tar.gz
+      shell: bash
+
+    - name: Build
+      run: |
+        gcc -shared -O2 -Wall -o w32wm-core.dll w32wm-core.c -I"emacs-30.1/src" -luser32 -lkernel32
+      shell: msys2 {0}
+
+    - name: Upload artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: w32wm-core.dll
+        path: w32wm-core.dll
+
+    - name: Upload to Release
+      if: github.event_name == 'release'
+      uses: softprops/action-gh-release@v1
+      with:
+        files: w32wm-core.dll
