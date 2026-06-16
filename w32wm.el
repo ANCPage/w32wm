@@ -606,9 +606,7 @@ ARGS is an optional list of command-line arguments."
         (when (and w32wm--buffer-client
                    (eq (w32wm-client-mode w32wm--buffer-client) 'char))
           ;; In char mode, automatically focus the app when buffer is selected
-          (let ((hwnd (w32wm-client-hwnd w32wm--buffer-client)))
-            (when (w32wm--is-window hwnd)
-              (w32wm--set-focus hwnd))))))))
+          (w32wm--focus-app))))))
 
 (add-hook 'window-selection-change-functions #'w32wm--on-window-selection-change)
 
