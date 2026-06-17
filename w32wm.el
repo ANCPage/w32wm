@@ -411,9 +411,10 @@ If BUFFER-BEING-KILLED is non-nil, don't try to kill the buffer."
 ;; ============================================================
 
 ;;;###autoload
-(defun w32wm-launch (program &optional args)
+(defun w32wm-launch (program &optional args force-console)
   "Launch PROGRAM and embed its window in Emacs.
-ARGS is an optional list of command-line arguments."
+ARGS is an optional list of command-line arguments.
+If FORCE-CONSOLE is non-nil, prefixes the launch with `conhost.exe` to bypass modern tabbed terminals."
   (interactive "fProgram to launch: ")
   (w32wm--ensure-module)
 
@@ -423,7 +424,10 @@ ARGS is an optional list of command-line arguments."
          (old-windows (w32wm--get-top-windows))
          ;; 2. Launch process fully detached (prevents Emacs from capturing stdout/stderr which causes blank consoles)
          (proc nil))
-    (w32-shell-execute "open" program (mapconcat #'identity args " "))
+    
+    (if force-console
+        (w32-shell-execute "open" "conhost.exe" (format "\"%s\" %s" program (mapconcat #'identity args " ")))
+      (w32-shell-execute "open" program (mapconcat #'identity args " ")))
 
     (message "w32wm: Launched %s, waiting for window..."
              (file-name-nondirectory program))
@@ -454,7 +458,7 @@ ARGS is an optional list of command-line arguments."
   (interactive)
   (unless w32wm-default-program
     (error "w32wm: Set `w32wm-default-program' first"))
-  (w32wm-launch w32wm-default-program))
+  (w32wm-launch w32wm-default-program nil t))
 
 ;;;###autoload
 (defun w32wm-embed ()
@@ -594,13 +598,25 @@ ARGS is an optional list of command-line arguments."
 (add-hook 'kill-emacs-hook #'w32wm--cleanup-on-exit)
 
 ;; ============================================================
-;; 10. Window Selection Change Hook
+;; 10. Window Selection Change Hook (Focus)
 ;; ============================================================
 
 (defun w32wm--on-window-selection-change (frame)
   "Handle window selection changes in FRAME for focus management."
   (let* ((win (frame-selected-window frame))
          (buf (window-buffer win)))
+    
+    ;; Aggressively detach inputs from all clients that are NOT currently selected
+    (dolist (client w32wm--clients)
+      (when (and (w32wm-client-thread-attached client)
+                 (not (eq (w32wm-client-buffer client) buf)))
+        (ignore-errors
+          (w32wm--attach-thread-input
+           (w32wm-client-emacs-tid client)
+           (w32wm-client-app-tid client)
+           nil))
+        (setf (w32wm-client-thread-attached client) nil)))
+
     (when (buffer-live-p buf)
       (with-current-buffer buf
         (when (and w32wm--buffer-client
@@ -609,6 +625,25 @@ ARGS is an optional list of command-line arguments."
           (w32wm--focus-app))))))
 
 (add-hook 'window-selection-change-functions #'w32wm--on-window-selection-change)
+
+;; ============================================================
+;; 11. Window State Change Hook (Visibility)
+;; ============================================================
+
+(defun w32wm--on-window-state-change (frame)
+  "Show or hide embedded windows based on buffer visibility in FRAME."
+  (dolist (client w32wm--clients)
+    (let* ((buf (w32wm-client-buffer client))
+           (win (get-buffer-window buf frame))
+           (hwnd (w32wm-client-hwnd client)))
+      (when (w32wm--is-window hwnd)
+        (if win
+            (progn
+              (w32wm--show-window hwnd (symbol-value 'w32wm-SW-SHOW))
+              (w32wm--fit-to-window client win))
+          (w32wm--show-window hwnd (symbol-value 'w32wm-SW-HIDE)))))))
+
+(add-hook 'window-state-change-functions #'w32wm--on-window-state-change)
 
 (provide 'w32wm)
 ;;; w32wm.el ends here
