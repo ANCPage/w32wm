@@ -14,15 +14,17 @@ A native Windows Window Manager (EXWM-like) extension for GNU Emacs.
 
 ### With use-package and straight.el
 
+If you use `straight.el`, you can install it directly from GitHub:
+
 ```elisp
 (use-package w32wm
-  :straight (w32wm :type git :host github :repo "w32wm/w32wm"
-                   :pre-build ("make"))
+  :straight (w32wm :type git :host github :repo "ANCPage/w32wm")
   :config
-  ;; Optionally set a default program for quick-launch
-  (setq w32wm-default-program "C:/path/to/your/app.exe")
+  ;; Define the default executable (like agy.exe or cmd.exe)
+  (setq w32wm-default-program "C:/Users/Austin/AppData/Local/agy/bin/agy.exe")
   
   ;; Keybindings
+  (global-set-key (kbd "C-c w a") #'w32wm-launch-agy)
   (global-set-key (kbd "C-c w l") #'w32wm-launch)
   (global-set-key (kbd "C-c w e") #'w32wm-embed)
   (global-set-key (kbd "C-c w d") #'w32wm-detach)
@@ -30,22 +32,33 @@ A native Windows Window Manager (EXWM-like) extension for GNU Emacs.
   (global-set-key (kbd "C-c w w") #'w32wm-list))
 ```
 
-### Manual Installation
+*Note: You must download the `w32wm-core.dll` from the Releases page and place it into the cloned directory, or compile it locally.*
 
-1. Clone the repository:
-   ```shell
-   git clone https://github.com/w32wm/w32wm.git ~/.emacs.d/w32wm
+### Manual Installation (Windows System Native)
+
+1. Clone the repository into your preferred projects folder or `.emacs.d`:
+   ```powershell
+   git clone https://github.com/ANCPage/w32wm.git D:\Development\Projects\w32wm
    ```
-2. Compile the DLL:
-   ```shell
-   cd ~/.emacs.d/w32wm
-   make
-   ```
-3. Add to your `init.el`:
-   ```elisp
-   (add-to-list 'load-path (expand-file-name "w32wm" user-emacs-directory))
-   (require 'w32wm)
-   ```
+2. Download the pre-compiled `w32wm-core.dll` from the [Releases](https://github.com/ANCPage/w32wm/releases) tab and place it in the folder.
+3. Add the following to your `init.el` (adjust the path to where you cloned it):
+
+```elisp
+(when (eq system-type 'windows-nt)
+  (add-to-list 'load-path "D:/Development/Projects/w32wm")
+  (require 'w32wm nil t)
+  (when (featurep 'w32wm)
+    ;; Default program for quick-launch (e.g., Antigravity CLI)
+    (setq w32wm-default-program "C:/Users/Austin/AppData/Local/agy/bin/agy.exe")
+    
+    ;; Keybindings under C-c w prefix
+    (global-set-key (kbd "C-c w a") #'w32wm-launch-agy)
+    (global-set-key (kbd "C-c w l") #'w32wm-launch)
+    (global-set-key (kbd "C-c w e") #'w32wm-embed)
+    (global-set-key (kbd "C-c w d") #'w32wm-detach)
+    (global-set-key (kbd "C-c w m") #'w32wm-toggle-mode)
+    (global-set-key (kbd "C-c w w") #'w32wm-list)))
+```
 
 ## Usage
 
