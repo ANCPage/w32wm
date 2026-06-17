@@ -700,18 +700,23 @@ If FORCE-CONSOLE is non-nil, prefixes the launch with `conhost.exe` to bypass mo
 
     (when (buffer-live-p buf)
       (with-current-buffer buf
-        (when w32wm--buffer-client
-          ;; Automatically switch to char mode if not already
-          (when w32wm-auto-char-mode
-            (unless (eq (w32wm-client-mode w32wm--buffer-client) 'char)
-              (setf (w32wm-client-mode w32wm--buffer-client) 'char)
-              (w32wm-char-minor-mode 1)
-              (save-excursion
-                (goto-char (point-min))
-                (when (re-search-forward "Mode: \\(LINE\\|CHAR\\)" nil t)
-                  (replace-match "Mode: CHAR")))))
-          ;; Focus the app
-          (w32wm--focus-app))))))
+        (if w32wm--buffer-client
+            (progn
+              ;; Automatically switch to char mode if not already
+              (when w32wm-auto-char-mode
+                (unless (eq (w32wm-client-mode w32wm--buffer-client) 'char)
+                  (setf (w32wm-client-mode w32wm--buffer-client) 'char)
+                  (w32wm-char-minor-mode 1)
+                  (save-excursion
+                    (goto-char (point-min))
+                    (when (re-search-forward "Mode: \\(LINE\\|CHAR\\)" nil t)
+                      (replace-match "Mode: CHAR")))))
+              ;; Focus the app
+              (w32wm--focus-app))
+          ;; Else, this is a normal Emacs buffer. Ensure Emacs regains OS focus.
+          (let ((emacs-hwnd (w32wm--get-emacs-hwnd frame)))
+            (when (and emacs-hwnd (> emacs-hwnd 0))
+              (ignore-errors (w32wm--set-focus emacs-hwnd)))))))))
 
 (add-hook 'window-selection-change-functions #'w32wm--on-window-selection-change)
 
