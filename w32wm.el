@@ -51,6 +51,11 @@
   :type '(choice (const nil) string)
   :group 'w32wm)
 
+(defcustom w32wm-agy-default-args '("--sandbox" "--dangerously-skip-permissions")
+  "Default arguments to pass to agy.exe."
+  :type '(repeat string)
+  :group 'w32wm)
+
 (defcustom w32wm-process-wait-time 3.0
   "Seconds to wait for a launched process to create its window."
   :type 'number
@@ -137,26 +142,30 @@
         (cond
          ;; 1. Characters and standard control keys (Enter, Backspace, etc.)
          ;; Sending ONLY WM_CHAR prevents duplicate keystrokes and bypassed the need for shift-state tracking.
-         ((integerp base-event)
-          (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) base-event 0))
+         ((integerp event)
+          (let ((stripped (logand event #x3FFFFF)))
+            (if (not (zerop (logand event ?\M-\0)))
+                ;; It has a Meta/Alt modifier
+                (progn
+                  (w32wm--post-message hwnd (symbol-value 'w32wm-WM-SYSKEYDOWN) stripped 0)
+                  (w32wm--post-message hwnd (symbol-value 'w32wm-WM-SYSCHAR) stripped 0))
+              ;; No Meta, just normal character
+              (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) stripped 0))))
          
          ;; 2. Special keys (Arrow keys, etc.) which don't generate WM_CHAR
          ((symbolp base-event)
           (let ((vk (pcase base-event
-                      ('up 38)
-                      ('down 40)
-                      ('left 37)
-                      ('right 39)
-                      ('prior 33) ;; Page Up
-                      ('next 34)  ;; Page Down
-                      ('home 36)
-                      ('end 35)
-                      ('insert 45)
-                      ('delete 46)
-                      ('backspace 8)
-                      ('return 13)
-                      ('tab 9)
-                      ('escape 27)
+                      ('up 38) ('down 40) ('left 37) ('right 39)
+                      ('prior 33) ('next 34) ('home 36) ('end 35)
+                      ('insert 45) ('delete 46) ('backspace 8)
+                      ('return 13) ('tab 9) ('escape 27)
+                      ('f1 112) ('f2 113) ('f3 114) ('f4 115)
+                      ('f5 116) ('f6 117) ('f7 118) ('f8 119)
+                      ('f9 120) ('f10 121) ('f11 122) ('f12 123)
+                      ('kp-0 96) ('kp-1 97) ('kp-2 98) ('kp-3 99)
+                      ('kp-4 100) ('kp-5 101) ('kp-6 102) ('kp-7 103)
+                      ('kp-8 104) ('kp-9 105) ('apps 93) ('pause 19)
+                      ('print 44)
                       (_ nil))))
             (when vk
               ;; Sending ONLY WM_KEYDOWN for special keys prevents duplicate strokes
@@ -164,11 +173,26 @@
               (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYDOWN) vk 0)))))))))
 
 (defvar w32wm-char-mode-map
-  (let ((map (make-sparse-keymap)))
-    ;; In char mode, only the escape key works.
-    (define-key map (kbd "C-c w m") #'w32wm-toggle-mode)
-    (define-key map (kbd "C-c w d") #'w32wm-detach)
+  (let ((map (make-sparse-keymap))
+        (esc-map (make-sparse-keymap)))
+    ;; Map the configured escape key to the escape map
+    (define-key esc-map (kbd "m") #'w32wm-toggle-mode)
+    (define-key esc-map (kbd "d") #'w32wm-detach)
+    (define-key map (kbd w32wm-char-mode-escape-key) esc-map)
     
+    ;; Explicitly map C-c C-c to send a literal SIGINT (Ctrl+C) to the terminal
+    (define-key map (kbd "C-c C-c") (lambda () (interactive)
+                                      (when w32wm--buffer-client
+                                        (let ((hwnd (w32wm-client-hwnd w32wm--buffer-client)))
+                                          (when (w32wm--is-window hwnd)
+                                            (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) 3 0))))))
+    
+    ;; Pass standard Emacs prefixes through to avoid clumsy window switching
+    (define-key map (kbd "C-x") (lookup-key global-map (kbd "C-x")))
+    (define-key map (kbd "M-x") (lookup-key global-map (kbd "M-x")))
+    (define-key map (kbd "C-h") (lookup-key global-map (kbd "C-h")))
+    (define-key map (kbd "C-g") #'keyboard-quit)
+
     ;; Explicitly bind mouse clicks so they don't get caught by [t]
     (define-key map [down-mouse-1] #'mouse-drag-region)
     (define-key map [mouse-1] #'mouse-set-point)
@@ -515,7 +539,7 @@ If FORCE-CONSOLE is non-nil, prefixes the launch with `conhost.exe` to bypass mo
   (interactive)
   (unless w32wm-default-program
     (error "w32wm: Set `w32wm-default-program' first"))
-  (w32wm-launch w32wm-default-program nil t))
+  (w32wm-launch w32wm-default-program w32wm-agy-default-args t))
 
 ;;;###autoload
 (defun w32wm-embed ()
