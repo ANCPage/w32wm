@@ -66,6 +66,11 @@
   :type 'string
   :group 'w32wm)
 
+(defcustom w32wm-auto-char-mode t
+  "If non-nil, automatically enter Char mode when selecting an embedded window."
+  :type 'boolean
+  :group 'w32wm)
+
 (defvar w32wm--module-loaded nil
   "Non-nil if the w32wm-core module has been loaded.")
 
@@ -125,17 +130,19 @@
   (interactive)
   (when w32wm--buffer-client
     (let* ((hwnd (w32wm-client-hwnd w32wm--buffer-client))
-           (event last-command-event))
+           (event last-command-event)
+           ;; Strip modifiers to map the base key
+           (base-event (event-basic-type event)))
       (when (w32wm--is-window hwnd)
         (cond
          ;; 1. Characters and standard control keys (Enter, Backspace, etc.)
          ;; Sending ONLY WM_CHAR prevents duplicate keystrokes and bypassed the need for shift-state tracking.
-         ((integerp event)
-          (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) event 0))
+         ((integerp base-event)
+          (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) base-event 0))
          
          ;; 2. Special keys (Arrow keys, etc.) which don't generate WM_CHAR
-         ((symbolp event)
-          (let ((vk (pcase event
+         ((symbolp base-event)
+          (let ((vk (pcase base-event
                       ('up 38)
                       ('down 40)
                       ('left 37)
@@ -671,13 +678,14 @@ If FORCE-CONSOLE is non-nil, prefixes the launch with `conhost.exe` to bypass mo
       (with-current-buffer buf
         (when w32wm--buffer-client
           ;; Automatically switch to char mode if not already
-          (unless (eq (w32wm-client-mode w32wm--buffer-client) 'char)
-            (setf (w32wm-client-mode w32wm--buffer-client) 'char)
-            (w32wm-char-minor-mode 1)
-            (save-excursion
-              (goto-char (point-min))
-              (when (re-search-forward "Mode: \\(LINE\\|CHAR\\)" nil t)
-                (replace-match "Mode: CHAR"))))
+          (when w32wm-auto-char-mode
+            (unless (eq (w32wm-client-mode w32wm--buffer-client) 'char)
+              (setf (w32wm-client-mode w32wm--buffer-client) 'char)
+              (w32wm-char-minor-mode 1)
+              (save-excursion
+                (goto-char (point-min))
+                (when (re-search-forward "Mode: \\(LINE\\|CHAR\\)" nil t)
+                  (replace-match "Mode: CHAR")))))
           ;; Focus the app
           (w32wm--focus-app))))))
 
