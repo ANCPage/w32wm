@@ -120,11 +120,25 @@
     map)
   "Keymap for w32wm-mode (line mode).")
 
+(defun w32wm--forward-key ()
+  "Forward the last pressed key to the embedded application."
+  (interactive)
+  (when w32wm--buffer-client
+    (let* ((hwnd (w32wm-client-hwnd w32wm--buffer-client))
+           (event last-command-event))
+      (when (w32wm--is-window hwnd)
+        ;; Send standard key events
+        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYDOWN) event 0)
+        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) event 0)
+        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYUP) event 0)))))
+
 (defvar w32wm-char-mode-map
   (let ((map (make-sparse-keymap)))
     ;; In char mode, only the escape key works.
     (define-key map (kbd "C-c w m") #'w32wm-toggle-mode)
     (define-key map (kbd "C-c w d") #'w32wm-detach)
+    ;; Forward all other keystrokes to the Win32 window
+    (define-key map [t] #'w32wm--forward-key)
     map)
   "Keymap for w32wm char mode.")
 

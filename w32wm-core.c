@@ -532,6 +532,26 @@ Fw32wm_set_window_pos(emacs_env *env, ptrdiff_t nargs,
     return ok ? env->intern(env, "t") : env->intern(env, "nil");
 }
 
+/* (w32wm--post-message HWND MSG WPARAM LPARAM)
+ * Manually post a window message. Returns t on success. */
+static emacs_value
+Fw32wm_post_message(emacs_env *env, ptrdiff_t nargs,
+                    emacs_value args[], void *data)
+{
+    (void)nargs; (void)data;
+
+    intmax_t hwnd_i = env->extract_integer(env, args[0]);
+    intmax_t msg_i = env->extract_integer(env, args[1]);
+    intmax_t wparam_i = env->extract_integer(env, args[2]);
+    intmax_t lparam_i = env->extract_integer(env, args[3]);
+    if (env->non_local_exit_check(env) != emacs_funcall_exit_return)
+        return env->intern(env, "nil");
+
+    HWND hwnd = (HWND)(intptr_t)hwnd_i;
+    BOOL ok = PostMessageW(hwnd, (UINT)msg_i, (WPARAM)wparam_i, (LPARAM)lparam_i);
+    return ok ? env->intern(env, "t") : env->intern(env, "nil");
+}
+
 /* ---------- Constant export helper ---------- */
 
 static void
@@ -657,6 +677,10 @@ emacs_module_init(struct emacs_runtime *rt)
                   Fw32wm_set_window_pos,
                   "Position HWND at X Y W H with FLAGS (SWP_* bitmask).");
 
+    bind_function(env, "w32wm--post-message", 4, 4,
+                  Fw32wm_post_message,
+                  "Manually post a window message MSG to HWND with WPARAM and LPARAM.");
+
     /* Export useful Win32 style constants */
     define_constant(env, "w32wm-WS-CHILD",             WS_CHILD);
     define_constant(env, "w32wm-WS-POPUP",             WS_POPUP);
@@ -685,6 +709,10 @@ emacs_module_init(struct emacs_runtime *rt)
     define_constant(env, "w32wm-SW-SHOWNORMAL",        SW_SHOWNORMAL);
     define_constant(env, "w32wm-SW-SHOWMAXIMIZED",     SW_SHOWMAXIMIZED);
     define_constant(env, "w32wm-SW-RESTORE",           SW_RESTORE);
+
+    define_constant(env, "w32wm-WM-KEYDOWN",           WM_KEYDOWN);
+    define_constant(env, "w32wm-WM-KEYUP",             WM_KEYUP);
+    define_constant(env, "w32wm-WM-CHAR",              WM_CHAR);
 
     /* Provide the feature */
     emacs_value provide = env->intern(env, "provide");
