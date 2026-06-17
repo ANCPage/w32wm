@@ -127,16 +127,49 @@
     (let* ((hwnd (w32wm-client-hwnd w32wm--buffer-client))
            (event last-command-event))
       (when (w32wm--is-window hwnd)
-        ;; Send standard key events
-        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYDOWN) event 0)
-        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) event 0)
-        (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYUP) event 0)))))
+        (cond
+         ;; 1. Characters and standard control keys (Enter, Backspace, etc.)
+         ;; Sending ONLY WM_CHAR prevents duplicate keystrokes and bypassed the need for shift-state tracking.
+         ((integerp event)
+          (w32wm--post-message hwnd (symbol-value 'w32wm-WM-CHAR) event 0))
+         
+         ;; 2. Special keys (Arrow keys, etc.) which don't generate WM_CHAR
+         ((symbolp event)
+          (let ((vk (pcase event
+                      ('up 38)
+                      ('down 40)
+                      ('left 37)
+                      ('right 39)
+                      ('prior 33) ;; Page Up
+                      ('next 34)  ;; Page Down
+                      ('home 36)
+                      ('end 35)
+                      ('insert 45)
+                      ('delete 46)
+                      ('backspace 8)
+                      ('return 13)
+                      ('tab 9)
+                      ('escape 27)
+                      (_ nil))))
+            (when vk
+              ;; Sending ONLY WM_KEYDOWN for special keys prevents duplicate strokes
+              ;; because conhost.exe translates both DOWN and UP into key events!
+              (w32wm--post-message hwnd (symbol-value 'w32wm-WM-KEYDOWN) vk 0)))))))))
 
 (defvar w32wm-char-mode-map
   (let ((map (make-sparse-keymap)))
     ;; In char mode, only the escape key works.
     (define-key map (kbd "C-c w m") #'w32wm-toggle-mode)
     (define-key map (kbd "C-c w d") #'w32wm-detach)
+    
+    ;; Explicitly bind mouse clicks so they don't get caught by [t]
+    (define-key map [down-mouse-1] #'mouse-drag-region)
+    (define-key map [mouse-1] #'mouse-set-point)
+    (define-key map [down-mouse-2] #'mouse-drag-region)
+    (define-key map [mouse-2] #'mouse-set-point)
+    (define-key map [down-mouse-3] #'mouse-drag-region)
+    (define-key map [mouse-3] #'mouse-set-point)
+
     ;; Forward all other keystrokes to the Win32 window
     (define-key map [t] #'w32wm--forward-key)
     map)
@@ -160,8 +193,7 @@
   (when w32wm-char-minor-mode
     ;; Entering char mode: attach thread input and focus the app
     (when w32wm--buffer-client
-      (w32wm--attach-input (w32wm-client-hwnd w32wm--buffer-client))
-      (w32wm--set-focus (w32wm-client-hwnd w32wm--buffer-client)))))
+      (w32wm--focus-app))))
 
 ;; ============================================================
 ;; 4. Core Embedding Logic
@@ -404,6 +436,10 @@ If BUFFER-BEING-KILLED is non-nil, don't try to kill the buffer."
         (w32wm--attach-input hwnd)
         (setf (w32wm-client-thread-attached w32wm--buffer-client) t)
         (w32wm--set-focus hwnd)
+        ;; Forcefully tell the window it has focus to wake up conhost.exe
+        (ignore-errors
+          (w32wm--post-message hwnd 7 0 0) ;; WM_SETFOCUS
+          (w32wm--post-message hwnd 6 1 0)) ;; WM_ACTIVATE
         (message "w32wm: Focus given to '%s'"
                  (w32wm-client-title w32wm--buffer-client))))))
 
@@ -633,9 +669,16 @@ If FORCE-CONSOLE is non-nil, prefixes the launch with `conhost.exe` to bypass mo
 
     (when (buffer-live-p buf)
       (with-current-buffer buf
-        (when (and w32wm--buffer-client
-                   (eq (w32wm-client-mode w32wm--buffer-client) 'char))
-          ;; In char mode, automatically focus the app when buffer is selected
+        (when w32wm--buffer-client
+          ;; Automatically switch to char mode if not already
+          (unless (eq (w32wm-client-mode w32wm--buffer-client) 'char)
+            (setf (w32wm-client-mode w32wm--buffer-client) 'char)
+            (w32wm-char-minor-mode 1)
+            (save-excursion
+              (goto-char (point-min))
+              (when (re-search-forward "Mode: \\(LINE\\|CHAR\\)" nil t)
+                (replace-match "Mode: CHAR"))))
+          ;; Focus the app
           (w32wm--focus-app))))))
 
 (add-hook 'window-selection-change-functions #'w32wm--on-window-selection-change)
